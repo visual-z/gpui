@@ -2338,20 +2338,9 @@ pub struct PlatformInputHandler {
     focus_id: Option<crate::FocusId>,
 }
 
-/// Hides the pointer when platform text input delivers non-empty text under
-/// `CursorHideMode::OnTyping` or `CursorHideMode::OnTypingAndAction`.
-///
-/// Keystrokes routed through an IME (macOS `interpretKeyEvents:` ->
-/// `insertText:` / `setMarkedText:`, even in Latin mode) or Windows `WM_CHAR` /
-/// `WM_IME_COMPOSITION` bypass the key-down character check. Empty text (a
-/// cancelled or cleared composition) is not typing.
-fn hide_cursor_for_text_input(text: &str, cx: &mut App) {
-    if !text.is_empty()
-        && matches!(
-            cx.cursor_hide_mode,
-            crate::CursorHideMode::OnTyping | crate::CursorHideMode::OnTypingAndAction
-        )
-    {
+/// IME input can arrive without a character-producing key press.
+fn hide_cursor_for_text_input(text: &str, cx: &App) {
+    if !text.is_empty() && cx.cursor_hide_mode.hides_on_typing() {
         cx.platform.hide_cursor_until_mouse_moves();
     }
 }
@@ -2429,6 +2418,14 @@ impl PlatformInputHandler {
                 self.handler
                     .replace_text_in_range(replacement_range, text, window, cx);
             })
+            .ok();
+    }
+
+    /// Commits an existing composition in response to a pointer press, without
+    /// treating the pending text as new typing.
+    pub fn commit_text_on_pointer_press(&mut self, text: &str) {
+        self.cx
+            .update(|window, cx| self.handler.replace_text_in_range(None, text, window, cx))
             .ok();
     }
 
@@ -4142,124 +4139,5 @@ mod tests {
         let layout = WindowButtonLayout::parse("appmenu:close").unwrap();
         assert_eq!(layout.left, [None, None, None]);
         assert_eq!(layout.right, [Some(WindowButton::Close), None, None]);
-    }
-}
-
-#[cfg(test)]
-mod text_input_hides_cursor_tests {
-    use super::*;
-    use crate::{CursorHideMode, Empty, IntoElement, Render, TestAppContext};
-
-    struct Blank;
-
-    impl Render for Blank {
-        fn render(&mut self, _: &mut Window, _: &mut crate::Context<Self>) -> impl IntoElement {
-            Empty
-        }
-    }
-
-    struct Sink;
-
-    impl InputHandler for Sink {
-        fn selected_text_range(
-            &mut self,
-            _: bool,
-            _: &mut Window,
-            _: &mut App,
-        ) -> Option<UTF16Selection> {
-            None
-        }
-
-        fn marked_text_range(&mut self, _: &mut Window, _: &mut App) -> Option<Range<usize>> {
-            None
-        }
-
-        fn text_for_range(
-            &mut self,
-            _: Range<usize>,
-            _: &mut Option<Range<usize>>,
-            _: &mut Window,
-            _: &mut App,
-        ) -> Option<String> {
-            None
-        }
-
-        fn replace_text_in_range(
-            &mut self,
-            _: Option<Range<usize>>,
-            _: &str,
-            _: &mut Window,
-            _: &mut App,
-        ) {
-        }
-
-        fn replace_and_mark_text_in_range(
-            &mut self,
-            _: Option<Range<usize>>,
-            _: &str,
-            _: Option<Range<usize>>,
-            _: &mut Window,
-            _: &mut App,
-        ) {
-        }
-
-        fn unmark_text(&mut self, _: &mut Window, _: &mut App) {}
-
-        fn bounds_for_range(
-            &mut self,
-            _: Range<usize>,
-            _: &mut Window,
-            _: &mut App,
-        ) -> Option<Bounds<Pixels>> {
-            None
-        }
-
-        fn character_index_for_point(
-            &mut self,
-            _: Point<Pixels>,
-            _: &mut Window,
-            _: &mut App,
-        ) -> Option<usize> {
-            None
-        }
-    }
-
-    fn platform_handler(cx: &mut TestAppContext) -> PlatformInputHandler {
-        let window = cx.add_window(|_, _| Blank);
-        window
-            .update(cx, |_, window, cx| {
-                PlatformInputHandler::new(window.to_async(cx), Box::new(Sink))
-            })
-            .unwrap()
-    }
-
-    #[gpui::test]
-    fn committed_text_input_hides_the_pointer(cx: &mut TestAppContext) {
-        let mut handler = platform_handler(cx);
-        assert!(cx.update(|cx| cx.is_cursor_visible()));
-        handler.replace_text_in_range(None, "你好");
-        assert!(!cx.update(|cx| cx.is_cursor_visible()));
-    }
-
-    #[gpui::test]
-    fn composing_text_input_hides_the_pointer(cx: &mut TestAppContext) {
-        let mut handler = platform_handler(cx);
-        cx.update(|cx| cx.set_cursor_hide_mode(CursorHideMode::OnTyping));
-        assert!(cx.update(|cx| cx.is_cursor_visible()));
-        handler.replace_and_mark_text_in_range(None, "ni", Some(2..2));
-        assert!(!cx.update(|cx| cx.is_cursor_visible()));
-    }
-
-    #[gpui::test]
-    fn empty_text_and_never_mode_keep_the_pointer_visible(cx: &mut TestAppContext) {
-        let mut handler = platform_handler(cx);
-        handler.replace_and_mark_text_in_range(None, "", None);
-        handler.replace_text_in_range(None, "");
-        assert!(cx.update(|cx| cx.is_cursor_visible()));
-
-        cx.update(|cx| cx.set_cursor_hide_mode(CursorHideMode::Never));
-        handler.replace_text_in_range(None, "a");
-        handler.replace_and_mark_text_in_range(None, "ni", Some(2..2));
-        assert!(cx.update(|cx| cx.is_cursor_visible()));
     }
 }

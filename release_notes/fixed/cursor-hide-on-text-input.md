@@ -1,1 +1,1 @@
-gpui: Apply `CursorHideMode` when non-empty text is committed or composed through `PlatformInputHandler` (such as IME input on macOS and `WM_CHAR` / `WM_IME_COMPOSITION` on Windows).
+gpui: `CursorHideMode` now hides the pointer while typing through an input method, even when GPUI receives no character-producing key press. Clicking to finish a dead-key sequence keeps the pointer visible.

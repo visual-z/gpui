@@ -85,6 +85,10 @@ pub(crate) struct TestPrompts {
 }
 
 impl TestPlatform {
+    pub(super) fn restore_cursor_visibility(&self) {
+        self.cursor_visible.set(true);
+    }
+
     #[cfg(test)]
     pub(crate) fn cursor_style(&self) -> CursorStyle {
         *self.active_cursor.lock()
